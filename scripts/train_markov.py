@@ -41,9 +41,11 @@ def evaluate(model, dataset):
     total_loss = 0.0
     total_correct = 0
     total_tokens = 0
+    token_nlls = {}
 
-    for chorale in dataset.chorales.values():
+    for chorale_id, chorale in dataset.chorales.items():
         sequence = chorale["ids"]
+        chorale_nlls = []
 
         for i in range(1, len(sequence)):
             context = sequence[:i]
@@ -53,14 +55,18 @@ def evaluate(model, dataset):
             probability = probabilities[target]
             prediction = max(probabilities, key=probabilities.get)
 
-            total_loss -= math.log(max(probability, 1e-12))
+            nll = -math.log(max(probability, 1e-12))
+            chorale_nlls.append(nll)
+            total_loss += nll
             total_correct += int(prediction == target)
             total_tokens += 1
 
-    return (
-        total_loss / total_tokens if total_tokens else 0.0,
-        total_correct / total_tokens if total_tokens else 0.0,
-    )
+        token_nlls[chorale_id] = chorale_nlls
+
+    mean_nll = total_loss / total_tokens if total_tokens else 0.0
+    accuracy = total_correct / total_tokens if total_tokens else 0.0
+
+    return mean_nll, accuracy, token_nlls
 
 
 
@@ -72,7 +78,7 @@ def main():
     )
 
     ap.add_argument("--name", default="markov")
-    ap.add_argument("--orders", type=int, nargs="+", default=[1, 2, 3, 4])
+    ap.add_argument("--orders", type=int, nargs="+", default=[4, 8, 12, 16, 20])
     ap.add_argument("--alpha", type=float, default=0.1)
     ap.add_argument("--vocab-size", type=int, default=51)
     ap.add_argument("--backoff", action=argparse.BooleanOptionalAction, default=True)
@@ -136,8 +142,8 @@ def main():
         # Evaluate on training and validation data.
         eval_start = time.time()
 
-        train_nll, train_acc = evaluate(model, train_ds)
-        val_nll, val_acc = evaluate(model, val_ds)
+        train_nll, train_acc, train_token_nlls = evaluate(model, train_ds)
+        val_nll, val_acc, val_token_nlls = evaluate(model, val_ds)
 
         evaluation_time = time.time() - eval_start
 
@@ -157,6 +163,8 @@ def main():
             "val_accuracy": val_acc,
             "training_time": training_time,
             "evaluation_time": evaluation_time,
+            "train_token_nll": train_token_nlls,
+            "val_token_nll": val_token_nlls
         }
 
         history.append(result)
