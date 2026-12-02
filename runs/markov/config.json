@@ -1,0 +1,16 @@
+{
+  "name": "markov",
+  "orders": [
+    4,
+    8,
+    12,
+    16,
+    20
+  ],
+  "alpha": 0.1,
+  "vocab_size": 51,
+  "backoff": true,
+  "seed": 0,
+  "train_size": 318,
+  "val_size": 44
+}

@@ -29,6 +29,7 @@ from pathlib import Path
 
 from chorales.dataset import ChoraleDataset
 from models.factory import ModelFactory
+from chorales.vocab import HOLD
 
 
 RUNS = Path(__file__).resolve().parents[1] / "runs"
@@ -41,6 +42,9 @@ def evaluate(model, dataset):
     total_loss = 0.0
     total_correct = 0
     total_tokens = 0
+    non_hold_correct = 0
+    non_hold_tokens = 0
+
     token_nlls = {}
 
     for chorale_id, chorale in dataset.chorales.items():
@@ -61,12 +65,17 @@ def evaluate(model, dataset):
             total_correct += int(prediction == target)
             total_tokens += 1
 
+            if target != HOLD:
+                non_hold_tokens += 1
+                non_hold_correct += int(prediction == target)
+
         token_nlls[chorale_id] = chorale_nlls
 
+    non_hold_accuracy = non_hold_correct / non_hold_tokens if non_hold_tokens else 0.0
     mean_nll = total_loss / total_tokens if total_tokens else 0.0
     accuracy = total_correct / total_tokens if total_tokens else 0.0
 
-    return mean_nll, accuracy, token_nlls
+    return mean_nll, accuracy, non_hold_accuracy, token_nlls
 
 
 
@@ -142,8 +151,8 @@ def main():
         # Evaluate on training and validation data.
         eval_start = time.time()
 
-        train_nll, train_acc, train_token_nlls = evaluate(model, train_ds)
-        val_nll, val_acc, val_token_nlls = evaluate(model, val_ds)
+        train_nll, train_acc, non_hold_train_acc, train_token_nlls = evaluate(model, train_ds)
+        val_nll, val_acc, non_hold_val_acc, val_token_nlls = evaluate(model, val_ds)
 
         evaluation_time = time.time() - eval_start
 
@@ -159,8 +168,10 @@ def main():
             "param_breakdown": model.param_breakdown(),
             "train_nll": train_nll,
             "train_accuracy": train_acc,
+            "non_hold_train_accuracy": non_hold_train_acc,
             "val_nll": val_nll,
             "val_accuracy": val_acc,
+            "non_hold_val_accuracy": non_hold_val_acc,
             "training_time": training_time,
             "evaluation_time": evaluation_time,
             "train_token_nll": train_token_nlls,
@@ -174,12 +185,14 @@ def main():
 
         print(
             f"  train NLL {train_nll:.4f}  "
-            f"accuracy {train_acc * 100:.2f}%"
+            f"accuracy {train_acc * 100:.2f}%  "
+            f"non-HOLD accuracy {non_hold_train_acc * 100:.2f}%"
         )
 
         print(
             f"  val   NLL {val_nll:.4f}  "
-            f"accuracy {val_acc * 100:.2f}%"
+            f"accuracy {val_acc * 100:.2f}%  "
+            f"non-HOLD accuracy {non_hold_val_acc * 100:.2f}%"
         )
 
         print(

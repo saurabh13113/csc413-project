@@ -1,0 +1,10 @@
+{
+  "model_name": "Markov",
+  "model_config": {
+    "order": 4,
+    "vocab_size": 51,
+    "alpha": 0.1,
+    "backoff": true
+  },
+  "val_nll": 0.9836285747911561
+}

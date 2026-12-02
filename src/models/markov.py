@@ -105,6 +105,15 @@ class ChoraleMarkov(ChoraleModel):
                     if token in allowed
                 }
 
+                # Renormalize probabilities after masking.
+                total = sum(probabilities.values())
+
+                if total < 1:
+                    probabilities = {
+                        token: probability / total
+                        for token, probability in probabilities.items()
+                    }
+
             if not probabilities:
                 raise RuntimeError(
                     f"No valid next token at position {len(sequence)}"
