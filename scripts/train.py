@@ -84,7 +84,8 @@ def main():
     args = ap.parse_args()
 
     torch.manual_seed(args.seed)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device("cuda" if torch.cuda.is_available()
+                          else "mps" if torch.backends.mps.is_available() else "cpu")
     out = RUNS / args.name
     out.mkdir(parents=True, exist_ok=True)
 
