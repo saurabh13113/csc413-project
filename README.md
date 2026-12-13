@@ -1,11 +1,15 @@
-# Rule-Constrained Transformer Generation of Bach-Style Four-Part Chorales
+# Rule-Constrained Generation of Bach-Style Four-Part Chorales
 
-CSC413 project. A decoder-only Transformer generates four-part (soprano, alto, tenor, bass)
-chorales in the style of J.S. Bach, one token at a time, from a single sequence that
-interleaves the four voices on a 16th-note grid. At generation time a rule mask can forbid
-tokens that break counterpoint rules (constrained decoding).
+CSC413 project. Neural and statistical sequence models generate four-part (soprano, alto,
+tenor, bass) chorales in the style of J.S. Bach, one token at a time, from a single sequence
+that interleaves the four voices on a 16th-note grid. At generation time a rule mask can
+forbid tokens that break counterpoint rules (constrained decoding).
 
-## Model (`src/chorales/model.py`)
+The implemented models share the `ChoraleModel` interface in `src/models/base.py` and are
+created through `ModelFactory` in `src/models/factory.py`: a decoder-only Transformer, an
+LSTM, and a backoff N-gram Markov model.
+
+## Transformer model (`src/models/transformer.py`)
 
 ```mermaid
 flowchart LR
@@ -46,11 +50,28 @@ for the next token. Training uses teacher forcing and cross-entropy (`scripts/tr
 
 97% of the parameters are in the Transformer blocks. `param_breakdown(model)` prints this split.
 
+## LSTM model (`src/models/lstm.py`)
+
+`ChoraleLSTM` uses the same 51-token vocabulary and the same summed token, voice,
+beat-position, and fermata embeddings as the Transformer. Its input embeddings have dimension
+`d_model`, followed by a multi-layer LSTM and the final tied output projection used by
+`NeuralChoraleModel`. A first run with 256 dimensions, six layers, and dropout 0.1
+(`runs/lstm_base`) has 3,179,776 parameters and reached validation NLL 0.4217 at epoch 150.
+
+## Markov model (`src/models/markov.py`)
+
+`ChoraleMarkov` is an additive-smoothed N-gram model with optional context backoff. It
+stores transition counters for every prefix order from 0 through `order`. The default
+experiment in `scripts/train_markov.py` compares orders 4, 8, 12, 16, and 20.
+
 ## Training (`scripts/train.py`)
 
 ```bash
 python scripts/train.py --name big --epochs 600 --d-model 384 --layers 8 --heads 6 --d-ff 1536 --dropout 0.2
 python scripts/sample.py runs/big/best.pt --n 5 --template bwv254   # MIDI to runs/big/samples/
+
+python scripts/train.py --name lstm_base --model lstm --d-model 256 --layers 6 --dropout 0.1
+python scripts/train_markov.py --name markov --orders 4 8 12 16 20 --alpha 0.1
 ```
 
 Settings: AdamW (lr 3e-4, weight decay 0.01), 300-step linear warmup then cosine decay to 0,
