@@ -31,7 +31,7 @@ attends to positions ≤ i), then `h = h + FFN(LN(h))` with `FFN(z) = W2 GELU(W1
 LayerNorm and a linear layer, whose weight is shared with the token embedding, give 51 logits
 for the next token. Training uses teacher forcing and cross-entropy (`scripts/train.py`).
 
-### Parameters (final model `big`: d_model 384, 8 layers, 6 heads, d_ff 1536)
+#### Parameters (final model `big`: d_model 384, 8 layers, 6 heads, d_ff 1536)
 
 | Component | Shape | Parameters |
 |---|---|---|
@@ -109,29 +109,19 @@ falling. With longer training, the higher learning rate began to overfit, and dr
 that. Tripling the model size then gave a further 0.013, close to the noise level of the
 33-chorale validation set (about ±0.01 between evaluations).
 
-### Test result
+`ChoraleLSTM` uses the same 51-token vocabulary and the same summed token, voice,
+beat-position, and fermata embeddings as the Transformer. Its input embeddings have dimension
+`d_model`, followed by a multi-layer LSTM and the final tied output projection used by
+`NeuralChoraleModel`. A first run with 256 dimensions, six layers, and dropout 0.1
+(`runs/lstm_base`) has 3,179,776 parameters and reached validation NLL 0.4217 at epoch 150.
 
-| Model | Val NLL | Test NLL |
-|---|---|---|
-| Transformer (`big`) | 0.461 | 0.525 |
+### Markov model (`src/models/markov.py`)
 
-The test set was evaluated once, after the configuration was chosen. The gap from validation
-is expected, since the configuration and epoch were both selected on the small validation set.
+`ChoraleMarkov` is an additive-smoothed N-gram model with optional context backoff. It
+stores transition counters for every prefix order from 0 through `order`. The default
+experiment in `scripts/train_markov.py` compares orders 4, 8, 12, 16, and 20.
 
-Test results split by target token type (top-1 accuracy = the most probable token is Bach's):
-
-| Target tokens | Share | Test NLL | Top-1 accuracy |
-|---|---|---|---|
-| All | 100% | 0.525 | 84.7% |
-| `HOLD` (note continues) | 72% | 0.153 | 95.7% |
-| Pitch / `REST` / `<END>` (a new event) | 28% | 1.465 | 57.0% |
-
-`HOLD` tokens are easy, so the overall numbers flatter the model: always predicting `HOLD`
-would already score 72% accuracy. The new-event row is the meaningful one. There are about 47
-choices at each of those slots (uniform guessing is about 2%), and several notes are often
-musically valid, so top-1 accuracy understates the model.
-
-## Data pipeline
+## Data
 
 ### Build
 
@@ -290,3 +280,110 @@ batch = next(iter(loader))
 - **Range edge**: the only note outside the train ranges is one soprano A3 (MIDI 57) in test
   chorale `bwv254`. A range rule using `ranges.json` will flag it.
 - **Repeats are not expanded**: chorales are modelled as written.
+
+## Training
+
+```bash
+python scripts/train.py --name big --epochs 600 --d-model 384 --layers 8 --heads 6 --d-ff 1536 --dropout 0.2
+python scripts/sample.py runs/big/best.pt --n 5 --template bwv254   # MIDI to runs/big/samples/
+
+python scripts/train.py --name lstm_base --model lstm --d-model 256 --layers 6 --dropout 0.1
+python scripts/train_markov.py --name markov --orders 4 8 12 16 20 --alpha 0.1
+```
+
+Settings: AdamW (lr 3e-4, weight decay 0.01), 300-step linear warmup then cosine decay to 0,
+batch size 8, max 1,024 input tokens, gradient clipping at 1.0, mixed precision, 600 epochs
+of 262 chorales, each with one random allowed transposition per epoch (`augment_mode=sample`).
+The checkpoint with the lowest validation NLL is kept. Training takes about 10 minutes on a
+lab GPU.
+
+**Sanity check.** With dropout off, the 5M model memorises one chorale (`--overfit bwv269`)
+to NLL 0.0000 in about 100 epochs, and sampling from it reproduces bwv269 token for token.
+
+![Training curve](runs/big/curve.png)
+
+The training NLL is measured with dropout on, on transposed chorales, so it sits above the
+validation NLL for most of the run.
+
+### Hyperparameter tuning
+
+The configurations were compared by validation NLL (per token, nats), changing one or two
+settings at a time:
+
+| Run | Change from previous | Params | Best val NLL |
+|---|---|---|---|
+| base | 6 layers, d 256, 4 heads, dropout 0.1, 150 epochs | 5.0M | 0.685 |
+| long | 600 epochs | 5.0M | 0.508 |
+| long_lr | lr 6e-4 | 5.0M | 0.492 (overfits after epoch ~340) |
+| all_aug | every transposition each epoch (`all`), 100 epochs | 5.0M | 0.518 |
+| small | d 128, 4 layers | 0.94M | 0.543 |
+| mid_d02 | long_lr + dropout 0.2 | 5.0M | 0.474 |
+| **big** | d 384, 8 layers, 6 heads, dropout 0.2, lr 3e-4 | 14.6M | **0.461** |
+| big_d03 | dropout 0.3, 400 epochs | 14.6M | 0.520 (underfits) |
+
+The base run was stopped too early, since the learning rate reached 0 while the loss was still
+falling. With longer training, the higher learning rate began to overfit, and dropout 0.2 fixed
+that. Tripling the model size then gave a further 0.013, close to the noise level of the
+33-chorale validation set (about ±0.01 between evaluations).
+
+## Results
+
+### Evaluation Metrics
+
+We evaluate the Transformer using negative log-likelihood (NLL) and
+top-1 token accuracy on the held-out test set.
+
+- **Negative Log-Likelihood (NLL):** Measures how well the model assigns
+  probability to the correct next token. Lower NLL indicates that the
+  model assigns higher probability to the ground-truth sequence.
+
+- **Top-1 Token Accuracy:** Measures the percentage of positions where
+  the model's most probable next token matches the ground-truth token.
+  Higher accuracy indicates better next-token prediction performance.
+
+### Evaluation
+
+| Model | Val NLL | Test NLL |
+|---|---|---|
+| Transformer (`big`) | 0.461 | 0.525 |
+
+The test set was evaluated once, after the configuration was chosen. The gap from validation
+is expected, since the configuration and epoch were both selected on the small validation set.
+
+Test results split by target token type (top-1 accuracy = the most probable token is Bach's):
+
+| Target tokens | Share | Test NLL | Top-1 accuracy |
+|---|---|---|---|
+| All | 100% | 0.525 | 84.7% |
+| `HOLD` (note continues) | 72% | 0.153 | 95.7% |
+| Pitch / `REST` / `<END>` (a new event) | 28% | 1.465 | 57.0% |
+
+`HOLD` tokens are easy, so the overall numbers flatter the model: always predicting `HOLD`
+would already score 72% accuracy. The new-event row is the meaningful one. There are about 47
+choices at each of those slots (uniform guessing is about 2%), and several notes are often
+musically valid, so top-1 accuracy understates the model.
+
+<!-- TODO: add qualitative analysis -->
+
+### Performance Justification
+
+<!-- TODO Justify model performance and add good and bad sample generated by the model -->
+
+## Ethical Consideration
+
+- **Data Provenance:** Although Bach's compositions are in the public domain, individual digital transcriptions may still be copyrighted. We use a research-distributed corpus rather than collecting transcriptions from arbitrary sources.
+
+- **Transfer to Living Artists:** Applying this approach to the music of living artists without their consent could raise copyright, ownership, and compensation concerns, particularly if generated music is used commercially.
+
+- **Misattribution:** Generated chorales could be incorrectly attributed to Bach or presented as authentic historical compositions. All generated outputs should therefore be clearly identified as machine-generated.
+
+- **Economic Impact:** AI-generated music could compete with human composers, particularly those producing stock, library, and educational music, potentially affecting their employment and income opportunities.
+
+- **Cultural Bias:** The dataset and musical rules reflect conventions from Western classical music. Treating these conventions as universal standards could unfairly misrepresent or evaluate music from other cultural traditions.
+
+## Authors
+
+- **Haris:** Dataset loading, tokenization, augmentation, and splitting.
+- **Saurabh:** Transformer implementation, hyperparameter tuning, and model comparisons.
+- **Kamil:** LSTM and Markov model implementations.
+- **Alan:** Dataset tokenization and preprocessing, and qualitative analyses of generated chorales.
