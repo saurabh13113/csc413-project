@@ -21,10 +21,10 @@ flowchart LR
     M -. "append, repeat" .-> x
 ```
 
-Forward pass for position i: the five embeddings are summed into a d = 384 vector, then passed
-through 8 blocks. Each block computes `h = h + MHA(LN(h))` with a causal mask (position i only
-attends to positions ≤ i), then `h = h + FFN(LN(h))` with `FFN(z) = W2 GELU(W1 z)`. A final
-LayerNorm and a linear layer, whose weight is shared with the token embedding, give 51 logits
+Forward pass for position `i`: the five embeddings are summed into a `d = 384` vector, then passed
+through 8 Decoder blocks with Self-Attention. Each block computes `h = h + MHA(LN(h))` with a causal mask (position `i` only
+attends to positions `≤ i`), then `h = h + FFN(LN(h))` with `FFN(z) = W2 GELU(W1 z)`. A final
+`LayerNorm` and a linear layer, whose weight is shared with the token embedding, give 51 logits
 for the next token. Training uses teacher forcing and cross-entropy (`scripts/train.py`).
 
 ### Parameters (final model `big`: d_model 384, 8 layers, 6 heads, d_ff 1536)
