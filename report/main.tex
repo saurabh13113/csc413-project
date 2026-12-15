@@ -100,7 +100,37 @@ A deep learning approach is reasonable here for three reasons. First, the task i
 \section{Model Architecture}
 \label{sec:model}
 
-\paragraph{Primary model.} Figure~\ref{fig:arch} illustrates the overall system. Our main model is a decoder-only Transformer. Each input token is mapped to a learned embedding, to which we add a learned positional embedding and a learned voice embedding indicating which of the four voices the token belongs to. The sequence then passes through a stack of masked self-attention layers, each followed by a position-wise feed-forward network, with residual connections and layer normalization. A causal mask ensures that each position attends only to earlier positions. A final linear layer and softmax produce a distribution over the vocabulary for the next token. We train with teacher forcing, minimizing the cross-entropy between predicted distributions and the true next tokens. As a starting configuration we plan to use 6 layers, a model dimension of 256, and 4 attention heads (approximately 5 million parameters), and we will tune these values on the validation set. All models will be implemented in PyTorch~\cite{paszke2019pytorch}, with music21 used for parsing and MIDI export.
+\paragraph{Primary model.} Figure~\ref{fig:arch} illustrates the overall system. Our main model is a decoder-only Transformer. The input at position $i$ is the sum of five learned embedings of dimension $d = 384$: the token itself, its absolute position $i$ (up to 1024), its voice (soprano, alto, tenor, bass, or special token), its sixteenth-note position within the bar, and a binary flag marking fermatas (phrase endings). After dropout, this vector passes through 8 pre-layer-normalisation decoder blocks. Each block computes $h \leftarrow h + \mathrm{MHA}(\mathrm{LN}(h))$ with 6 attention heads and a causal mask, so that position $i$ attends only to positions $j \le i$, followed by $h \leftarrow h + W_2\,\mathrm{GELU}(W_1\,\mathrm{LN}(h))$ with a hidden width of 1536. A final layer normalisation and a linear layer, whose weights are tied to the token embbedding, produce logits over the vocabulary, and a softmax gives the next-token distribution. The model has 14.6 million parameters, 97\% of which are in the decoder blocks. All models are implemented in PyTorch~\cite{paszke2019pytorch}, with music21 used for parsing and MIDI export.
+
+\paragraph{Training.} We train with teacher forcing, minimizing the per-token cross-entropy (negative log-likelihood, NLL) between the predicted distributions and the true next tokens. We use AdamW with learning rate $3\times10^{-4}$, weight decay 0.01, a 300-step linear warmup followed by cosine decay to zero, batch size 8, gradient clipping at norm 1.0, dropout 0.2, and mixed precision. Training runs for 600 epochs over the 262 training chorales; in each epoch every chorale is transposed by one randomly chosen interval that keeps all voices within range. We keep the checkpoint with the lowest validation NLL. Training takes about 10 minutes on a single GPU. As a sanity check, a 5-million-parameter version with dropout disabled memorizes a single chorale (BWV 269) to an NLL of 0.000 within about 100 epochs, and sampling from it reproduces the chorale token for token. Figure~\ref{fig:curve} shows the training curve of the final model.
+
+\paragraph{Hyperparameter tuning.} We compared configurations by validation NLL, changing one or two settings at a time (Table~\ref{tab:tuning}). The initial configuration stopped improving only because its learning rate had decayed to zero after 150 epochs, so we extended training to 600 epochs. A higher learning rate then began to overfit after about 340 epochs, which dropout 0.2 corrected. Enlarging the model from 5.0 to 14.6 million parameters gave a further improvement of 0.013, which is close to the variation of about $\pm0.01$ between evaluations on the 33-chorale validation set. Increasing dropout to 0.3 caused underfitting.
+
+\begin{table}[t]
+  \centering
+  \caption{Hyperparameter tuning of the Transformer. Each row changes the listed settings relative to the row above. Validation NLL is per token, in nats; lower is better. The final model is in bold.}
+  \label{tab:tuning}
+  \small
+  \begin{tabular}{llrr}
+    \toprule
+    Run & Change from previous row & Params & Val NLL \\
+    \midrule
+    base & 6 layers, $d$ 256, 4 heads, dropout 0.1, 150 epochs & 5.0M & 0.685 \\
+    long & 600 epochs & 5.0M & 0.508 \\
+    long\_lr & learning rate $6\times10^{-4}$ & 5.0M & 0.492 \\
+    mid\_d02 & dropout 0.2 & 5.0M & 0.474 \\
+    \textbf{big} & \textbf{8 layers, $d$ 384, 6 heads, lr $3\times10^{-4}$} & \textbf{14.6M} & \textbf{0.461} \\
+    big\_d03 & dropout 0.3, 400 epochs & 14.6M & 0.520 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.55\linewidth]{training_curve.png}
+  \caption{Training curve of the final Transformer: per-token NLL (nats) against epoch for the training set (blue) and validation set (orange). Validation NLL falls quickly and levels off near 0.47 after about 300 epochs, while training NLL keeps decreasing slowly. Training NLL is measured with dropout active and on transposed chorales, so it stays above validation NLL for the first 200 epochs.}
+  \label{fig:curve}
+\end{figure}
 
 \paragraph{Constrained decoding.} During generation, before sampling each token, we set the probability of every candidate token that violates a rule to zero and renormalize the remaining distribution. The initial rule set is (1) each voice must stay within its typical range, (2) no parallel fifths or octaves between any pair of voices, and (3) no voice crossing, meaning a lower voice may not sound above a higher one. These rules are applied only at generation time, so the trained model is unchanged and we can measure the effect of the constraints directly.
 
@@ -118,7 +148,7 @@ A deep learning approach is reasonable here for three reasons. First, the task i
     \node[box, right=0.4cm of midi] (tok) {Interleaved\\S-A-T-B tokens\\+ transposition};
     \node[box, right=0.4cm of tok] (tf) {Decoder-only\\Transformer\\(causal mask)};
     \node[box, right=0.4cm of tf] (soft) {Next-token\\distribution};
-    \node[box, below=0.8cm of soft] (mask) {Rule mask\\(range, parallels,\\crossing)};
+    \node[box, below=0.8cm of soft] (mask) {Grammar mask\\(valid token\\order)};
     \node[box, left=0.4cm of mask] (sample) {Sampled note\\appended};
     \draw[arr] (midi) -- (tok);
     \draw[arr] (tok) -- (tf);
@@ -127,7 +157,7 @@ A deep learning approach is reasonable here for three reasons. First, the task i
     \draw[arr] (mask) -- (sample);
     \draw[arr] (sample.north) -- (tf.south);
   \end{tikzpicture}
-  \caption{Overview of the proposed system. Chorales are converted into a single token sequence that interleaves the soprano, alto, tenor, and bass voices. A decoder-only Transformer predicts a distribution over the next token, a rule mask removes tokens that would break counterpoint rules, and the sampled token is appended to the input for the next step.}
+  \caption{Overview of the system. Chorales are converted into a single token sequence that interleaves the soprano, alto, tenor, and bass voices, with a random transposition applied during training. A decoder-only Transformer predicts a distribution over the next token. During generation, a grammar mask removes tokens that would make the sequence invalid (for example, a hold token in a voice that is silent), and the sampled token is appended to the input for the next step.}
   \label{fig:arch}
 \end{figure}
 
