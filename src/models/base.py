@@ -67,7 +67,7 @@ class ChoraleModel(ABC):
         from models.factory import ModelFactory
         if "model_state" in checkpoint:
             model_name = checkpoint["model_name"]
-            model_config = checkpoint["model_config"]
+            model_config = checkpoint.get("model_config") or checkpoint["config"]["model_config"]
             model = ModelFactory.create(model_name.lower(), **model_config)
             model.load_state_dict(checkpoint["model_state"])
 
