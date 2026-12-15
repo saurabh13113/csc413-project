@@ -64,63 +64,6 @@ beat-position, and fermata embeddings as the Transformer. Its input embeddings h
 stores transition counters for every prefix order from 0 through `order`. The default
 experiment in `scripts/train_markov.py` compares orders 4, 8, 12, 16, and 20.
 
-## Training (`scripts/train.py`)
-
-```bash
-python scripts/train.py --name big --epochs 600 --d-model 384 --layers 8 --heads 6 --d-ff 1536 --dropout 0.2
-python scripts/sample.py runs/big/best.pt --n 5 --template bwv254   # MIDI to runs/big/samples/
-
-python scripts/train.py --name lstm_base --model lstm --d-model 256 --layers 6 --dropout 0.1
-python scripts/train_markov.py --name markov --orders 4 8 12 16 20 --alpha 0.1
-```
-
-Settings: AdamW (lr 3e-4, weight decay 0.01), 300-step linear warmup then cosine decay to 0,
-batch size 8, max 1,024 input tokens, gradient clipping at 1.0, mixed precision, 600 epochs
-of 262 chorales, each with one random allowed transposition per epoch (`augment_mode=sample`).
-The checkpoint with the lowest validation NLL is kept. Training takes about 10 minutes on a
-lab GPU.
-
-**Sanity check.** With dropout off, the 5M model memorises one chorale (`--overfit bwv269`)
-to NLL 0.0000 in about 100 epochs, and sampling from it reproduces bwv269 token for token.
-
-![Training curve](runs/big/curve.png)
-
-The training NLL is measured with dropout on, on transposed chorales, so it sits above the
-validation NLL for most of the run.
-
-### Hyperparameter tuning
-
-The configurations were compared by validation NLL (per token, nats), changing one or two
-settings at a time:
-
-| Run | Change from previous | Params | Best val NLL |
-|---|---|---|---|
-| base | 6 layers, d 256, 4 heads, dropout 0.1, 150 epochs | 5.0M | 0.685 |
-| long | 600 epochs | 5.0M | 0.508 |
-| long_lr | lr 6e-4 | 5.0M | 0.492 (overfits after epoch ~340) |
-| all_aug | every transposition each epoch (`all`), 100 epochs | 5.0M | 0.518 |
-| small | d 128, 4 layers | 0.94M | 0.543 |
-| mid_d02 | long_lr + dropout 0.2 | 5.0M | 0.474 |
-| **big** | d 384, 8 layers, 6 heads, dropout 0.2, lr 3e-4 | 14.6M | **0.461** |
-| big_d03 | dropout 0.3, 400 epochs | 14.6M | 0.520 (underfits) |
-
-The base run was stopped too early, since the learning rate reached 0 while the loss was still
-falling. With longer training, the higher learning rate began to overfit, and dropout 0.2 fixed
-that. Tripling the model size then gave a further 0.013, close to the noise level of the
-33-chorale validation set (about ±0.01 between evaluations).
-
-`ChoraleLSTM` uses the same 51-token vocabulary and the same summed token, voice,
-beat-position, and fermata embeddings as the Transformer. Its input embeddings have dimension
-`d_model`, followed by a multi-layer LSTM and the final tied output projection used by
-`NeuralChoraleModel`. A first run with 256 dimensions, six layers, and dropout 0.1
-(`runs/lstm_base`) has 3,179,776 parameters and reached validation NLL 0.4217 at epoch 150.
-
-### Markov model (`src/models/markov.py`)
-
-`ChoraleMarkov` is an additive-smoothed N-gram model with optional context backoff. It
-stores transition counters for every prefix order from 0 through `order`. The default
-experiment in `scripts/train_markov.py` compares orders 4, 8, 12, 16, and 20.
-
 ## Data
 
 ### Build
@@ -343,20 +286,24 @@ top-1 token accuracy on the held-out test set.
 
 ### Evaluation
 
-| Model | Val NLL | Test NLL |
-|---|---|---|
-| Transformer (`big`) | 0.461 | 0.525 |
+| Model | Params | Val NLL | Test NLL | Test top-1 | Test top-1, new events |
+|---|---|---|---|---|---|
+| Markov (order 4, backoff) | 24,776 counts | 0.984 | 1.062 | 77.1% | 25.8% |
+| LSTM (`lstm_base`) | 3.2M | 0.422 | **0.481** | **85.7%** | **56.5%** |
+| Transformer (`big`) | 14.6M | 0.461 | 0.560 | 84.2% | 55.9% |
 
-The test set was evaluated once, after the configuration was chosen. The gap from validation
-is expected, since the configuration and epoch were both selected on the small validation set.
+The test set was evaluated once per model, after the configuration was chosen
+(`runs/*/test_metrics.json`, from `scripts/eval_test.py`). The gap from validation is expected,
+since the configuration and epoch were both selected on the small validation set.
 
-Test results split by target token type (top-1 accuracy = the most probable token is Bach's):
+Transformer test results split by target token type (top-1 accuracy = the most probable token
+is Bach's):
 
 | Target tokens | Share | Test NLL | Top-1 accuracy |
 |---|---|---|---|
-| All | 100% | 0.525 | 84.7% |
-| `HOLD` (note continues) | 72% | 0.153 | 95.7% |
-| Pitch / `REST` / `<END>` (a new event) | 28% | 1.465 | 57.0% |
+| All | 100% | 0.560 | 84.2% |
+| `HOLD` (note continues) | 72% | 0.171 | 95.4% |
+| Pitch / `REST` / `<END>` (a new event) | 28% | 1.543 | 55.9% |
 
 `HOLD` tokens are easy, so the overall numbers flatter the model: always predicting `HOLD`
 would already score 72% accuracy. The new-event row is the meaningful one. There are about 47

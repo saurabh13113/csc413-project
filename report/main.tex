@@ -33,7 +33,7 @@
 \maketitle
 
 \begin{abstract}
-We propose a generative sequence model that composes four-part chorales in the style of Johann Sebastian Bach. Given a short musical prefix, represented as a sequence of discrete pitch tokens on a fixed time grid, the model predicts a probability distribution over the next token and generates the continuation autoregressively. Our primary model is a decoder-only Transformer trained with teacher forcing on the Bach chorales in the music21 corpus which contains approximately 371 pieces. Because this dataset is small by deep learning standards, we apply key transposition as a domain-appropriate data augmentation, which increases the effective training set roughly twelvefold. We compare the Transformer model against a first-order Markov chain inspired by Sid Meier's CPU Bach, and an LSTM baseline using held-out negative log-likelihood and the rate of counterpoint rule violations in generated music. This work concerns symbolic music generation, sequence modelling, real world implications of Algorithmically Generated Music.
+We study the generation of four-part chorales in the style of Johann Sebastian Bach. Each chorale is quantized to a sixteenth-note grid and encoded as a single sequence of discrete tokens that interleaves the soprano, alto, tenor, and bass voices. Given a prefix of this sequence, a model predicts a probability distribuition over the next token and generates the continuation autoregresively, and the result is converted back into a playable MIDI file. Our primary model is a decoder-only Transformer with 14.6 milllion parameters, trained with teacher forcing on 262 chorales from the music21 corpus. Because this dataset is small by deep learning standards, we randomly transpose each training chorale to a new key in every epoch. We compare the Transformer against an $n$-gram Markov model and a six-layer LSTM, using per-token negative log-likelihood (NLL) and next-token accuracy on 33 held-out chorales, together with ratings of generated pieces for melody, harmony, voice leading, and phrasing. The Transformer reaches a test NLL of 0.560 and correctly predicts 55.9\% of new note events, far better than the Markov model (1.062 and 25.8\%) but slightly worse than the LSTM (0.481 and 56.5\%). In the ratings, however, Transformer genereations received the highest overall score among the models (3.8 out of 5, compared with 2.3 for the LSTM and 1.0 for the Markov model, and 4.7 for Bach's own chorales). This suggests that next-token likelihod alone does not capture the musical quality of long generated sequences. This work concerns symbolic music generation and sequence modelling.
 \end{abstract}
 
 \section{Introduction}
@@ -74,7 +74,7 @@ A deep learning approach is reasonable here for three reasons. First, the task i
 
 \begin{table}[t]
   \centering
-  \caption{Summary statistics of the Bach chorale dataset (placeholder values to be filled in).}
+  \caption{Summary statistics of the Bach chorale dataset.}
   \label{tab:stats}
   \begin{tabular}{lr}
     \toprule
@@ -90,11 +90,11 @@ A deep learning approach is reasonable here for three reasons. First, the task i
   \end{tabular}
 \end{table}
 
-\paragraph{Representation.} Each chorale is quantized to a grid of sixteenth-note time steps. At each step we record one token per voice in a fixed order (soprano, alto, tenor, bass). Each token is either a MIDI pitch, a \emph{hold} token indicating that the previous note continues, or a \emph{rest} token. The four voices are interleaved into a single sequence, so that a piece of $T$ time steps becomes a sequence of $4T$ tokens. The vocabulary therefore consists of the pitches observed in the data plus the hold, rest, start, and end tokens resulting in a vocabulary of size 50. This ordering means that when the model generates a bass note, the soprano, alto, and tenor notes at the same time step are already known, which allows the constraint checks described in Section~\ref{sec:model}.
+\paragraph{Representation.} Each chorale is quantized to a grid of sixteenth-note time steps. At each step we record one token per voice in a fixed order (soprano, alto, tenor, bass). Each token is either a MIDI pitch, a \emph{hold} token indicating that the previous note continues, or a \emph{rest} token. The four voices are interleaved into a single sequence, so that a piece of $T$ time steps becomes a sequence of $4T$ tokens. The vocabulary therefore consists of the pitches observed in the data plus the hold, rest, start, and end tokens resulting in a vocabulary of size 51. This ordering means that when the model generetes a bass note, the soprano, alto, and tenor notes at the same time step are already known, so each voice is predected with the voices above it as context.
 
-\paragraph{Cleaning.} We will discard chorales that do not contain exactly four voices (20 chorales) and chorales whose note durations cannot be represented on the sixteenth-note grid (4 chorales), resulting in a total of 24 chorales being removed.
+\paragraph{Cleaning.} We discarded chorales that do not contain exactly four voices (20 chorales) and chorales whose note durations cannot be represented on the sixteenth-note grid (4 chorales), resulting in a total of 24 chorales being removed.
 
-\paragraph{Augmentation.} Because roughly 370 pieces is small for a Transformer, we transpose each training chorale to every key in which all voices remain within their observed ranges. Transposition preserves musical structure exactly, so it is an appropriate augmentation for this domain.
+\paragraph{Augmentation.} Because a few hundred pieces is small for a Transformer, in every training epoch we transpoase each training chorale by one randomly chosen interval that keeps all voices within their observed ranges. Transposition preserves musical structure exactly, so it is an approppriate augmentation for this domain.
 
 \paragraph{Split.} We split by chorale into 80\% training, 10\% validation, and 10\% test sets, so that test pieces are never seen in any form during training. Transposition is applied only after splitting, to prevent transposed copies of test pieces from leaking into the training set.
 
@@ -133,11 +133,9 @@ A deep learning approach is reasonable here for three reasons. First, the task i
   \label{fig:curve}
 \end{figure}
 
-% \paragraph{Constrained decoding.} During generation, before sampling each token, we set the probability of every candidate token that violates a rule to zero and renormalize the remaining distribution. The initial rule set is (1) each voice must stay within its typical range, (2) no parallel fifths or octaves between any pair of voices, and (3) no voice crossing, meaning a lower voice may not sound above a higher one. These rules are applied only at generation time, so the trained model is unchanged and we can measure the effect of the constraints directly.
+\paragraph{Baselines.} We compare against two baselines trained on the same tokens and splits. (1) An $n$-gram Markov model with addittive smoothing ($\alpha = 0.1$) that backs off to shorter contexts it has seen in training, which mirrors CPU Bach's note-level method. We chose order 4 from orders 4 to 20 by validatoin NLL. (2) A six-layer LSTM with $d = 256$ that uses the same summed input embedings and tied output layer as the Transformer. It has 3.2 milllion parameters and is trained with the same objective for 150 epochs.
 
-\paragraph{Baselines.} We compare against (1) a first-order Markov chain over the same token vocabulary, which mirrors CPU Bach's note-level method, and (2) a single-layer LSTM of comparable parameter count trained with the same objective. If the Transformer does not outperform the Markov chain on held-out likelihood, we will treat that as evidence that the model has failed to learn useful structure.
-
-\paragraph{Evaluation.} We will report (1) per-token negative log-likelihood on the test set, (2) the percentage of generated time steps that violate each rule, with and without constrained decoding, and (3) the distance between pitch-class distributions of generated and real chorales. We will also present selected generated excerpts for qualitative analysis.
+\paragraph{Evaluation.} We report (1) per-token negative log-likelihood and (2) top-1 next-token acuracy on the test set, each split into hold tokens and new note events, since hold tokens are easy to predict and make up most of the sequence. We also (3) rated generated chorales from 1 to 5 on melody, harmony, voice leading, phrasing, and overall quality: 10 from each model and 3 real Bach chorales for reference.
 
 \begin{figure}[t]
   \centering
