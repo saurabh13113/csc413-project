@@ -2,8 +2,8 @@
 
 CSC413 project. Neural and statistical sequence models generate four-part (soprano, alto,
 tenor, bass) chorales in the style of J.S. Bach, one token at a time, from a single sequence
-that interleaves the four voices on a 16th-note grid. At generation time a rule mask can
-forbid tokens that break counterpoint rules (constrained decoding).
+that interleaves the four voices on a 16th-note grid. At generation time a grammar mask
+removes tokens that would make the sequence invalid.
 
 The implemented models share the `ChoraleModel` interface in `src/models/base.py` and are
 created through `ModelFactory` in `src/models/factory.py`: a decoder-only Transformer, an
@@ -21,7 +21,7 @@ flowchart LR
     F["E_fermata[phrase end?]"] --> S
     S --> D["dropout"] --> L["8 x pre-LN decoder block<br/>LN, causal multi-head self-attention, residual<br/>LN, GELU feed-forward, residual"]
     L --> N["LayerNorm"] --> H["linear (tied to E_tok)"] --> SM["softmax over next token"]
-    SM --> M["generation only:<br/>grammar + rule mask, sample"]
+    SM --> M["generation only:<br/>grammar mask, sample"]
     M -. "append, repeat" .-> x
 ```
 
@@ -81,7 +81,7 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/p
 |---|---|---|
 | `vocab.json` | yes | token string → ID |
 | `splits.json` | yes | `{"train": [...], "val": [...], "test": [...], "seed": 413}` (chorale IDs like `bwv269`) |
-| `ranges.json` | yes | per-voice MIDI min/max **over the train split**. The rule checker's range rule must read this file |
+| `ranges.json` | yes | per-voice MIDI min/max **over the train split**. |
 | `dropped.csv` | yes | every file removed during cleaning, with the reason |
 | `stats.json`, `chorale_distributions.png` | yes | report Table 1 / Figure 1 numbers |
 | `encoded.json` | no (regenerate) | encoded token + feature lists for all 327 chorales |
@@ -146,8 +146,7 @@ write_midi(ids, "out/sample.mid", "3/4")
 
 ### Format grammar for generation (`grammar.py`)
 
-`allowed_tokens(ids_so_far) -> set[int]`. Apply this first, then the music rules from the rule
-checker on top.
+`allowed_tokens(ids_so_far) -> set[int]` returns the tokens that keep the sequence valid.
 - never `<START>` or `<PAD>`; nothing after `<END>`
 - `HOLD` only if the current voice has a note sounding (not at its first slot, not after `REST`)
 - `<END>` only when the step is complete (next slot would be soprano) and at least one step exists
@@ -221,7 +220,7 @@ batch = next(iter(loader))
   encoded `beat_pos` in 9 chorales (time-signature changes in `bwv362`/`bwv304`, odd-length
   bars).
 - **Range edge**: the only note outside the train ranges is one soprano A3 (MIDI 57) in test
-  chorale `bwv254`. A range rule using `ranges.json` will flag it.
+  chorale `bwv254`.
 - **Repeats are not expanded**: chorales are modelled as written.
 
 ## Training
