@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNS, OUT = ROOT / "runs", ROOT / "figures"
+RUNS, OUT = ROOT / "runs", ROOT / "report" / "figures"
 plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
 COL = {"Transformer": "#0072B2", "LSTM": "#D55E00", "Markov": "#009E73", "Bach": "#555555"}
 VOICE_COL = ["#CC79A7", "#E69F00", "#009E73", "#0072B2"]  # S A T B
