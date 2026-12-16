@@ -186,20 +186,24 @@ A deep learning approach is reasonable here for three reasons. First, the task i
   \label{fig:listener}
 \end{figure}
 
-\paragraph{Qualitative Evaluation Results.} Figure~\ref{fig:listener} displays the per-model performance during the blind listening evaluation. Across all metrics, the Transformer model averaged at a listener score of $\sim$3.5, with the LSTM model lagging slightly behind with a mean score of $\sim$2.8 but with higher variance/lower consistency in its rankings. The Markov model saw the lowest mean score $\sim$1.0, almost never being viewed favorably during the evaluation (see \href{sec:limitations}{Limitations} for an interpretation of this observed behavior). Additionally, the real BWV samples outperfomed every model, which aligns with our control group assumptions.
+\paragraph{Qualitative Evaluation Results.} Figure~\ref{fig:listener} displays the per-model performance during the blind listening evaluation. Across all metrics, the Transformer model averaged at a listener score of $\sim$3.8, with the LSTM model lagging slightly behind with a mean score of $\sim$2.3 but with higher variance/lower consistency in its rankings. The Markov model saw the lowest mean score $\sim$1.0, almost never being viewed favorably during the evaluation (see \href{sec:limitations}{Limitations} for an interpretation of this observed behavior). Additionally, the real BWV samples outperfomed every model, which aligns with our control group assumptions.
 
-\section{Discussion}
+\section{Discussion and Interpretations}
 \begin{figure}[t]
   \centering
   \includegraphics[width=0.75\linewidth]{figures/piano_rolls.png}
-  \caption{Sample Visual Piano Roll of reference (BWV 269), and an example of each model's produced sample.}
+  \caption{Sample Visual Piano Roll of reference (BWV 269), and an example of each model's produced sample. Transformer and LSTM are visibly more familiar and well-performing than Markov model, with clearly intentional structural patterns. Read left to right, with each color representing a voice playing a note, lowest at the bottom.}
   \label{fig:rolls}
 \end{figure}
 
-Figure~\ref{fig:rolls}
+Overall, it can be seen that in both Quantitative (NLL/top-1 accuracy) and Qualitative analyses, the Transformer (NLL=0.560/Acc=55.9\%) and LSTM models (0.481 and 56.5\%) both vastly outperform the Markov Model (1.062 and 25.8\%) in every possible metric, with the Transformer model performing slightly better than the LSTM model on overall acoustic metrics. This result aligns with our assumptions about the effectiveness of Memory/Attention-Based Sequence-to-Sequence models for music generation, as this task requires a great deal of both learned structural and contextual knowledge, and a mechanism to allow past tokens to influence the generation of future tokens. These mechanisms are what ultimately allowed the Transformer/LSTM models to produce melodies in conjunct movement following counterpoint rules, and have a clear modulatory plan for future cadential patterns - as seen in Figure~\ref{fig:rolls}.
 
 \section{Limitations}
 \label{sec:limitations}
+
+Given the innate complexity of contrapunctal music, it was seen that the best models were those that were able to encode historical and long-term context into their next-token generation. This is precisely why the Markov model failed to produce reasonably complete or valid music - being entirely probabilistic with very little context to infer from. Increasing the order wouldn't help either due to Data Sparcity and the need for an exponentially growing training dataset proportional to its linearly growing context window. This is why Attention and Memory were essential to this task - and why the Markov model could only generate near-random tokens.
+
+Additionally, due to the rather limited size of available training data (an estimated 390-420 total chorales written by Bach), all models ultimately suffer from a lack of generalization and ability to create meaningful, rich music. This is due to the fact that available data is only a tiny fraction of possible musical compositions due to the number of possible compositions growing exponentially with respect to length and number of voices. This results in a tendency to produce and "recycle" already known material and existing musical elements rather than generalize, even if overfitting is avoided.
 
 \section{Ethical Considerations}
 
@@ -214,6 +218,8 @@ Figure~\ref{fig:rolls}
 \paragraph{Cultural bias.} Our rules and data encode one Western tradition's conventions as correct. A model or metric that treats these conventions as universal would misjudge music from other traditions, which matters if similar tools are used in education or assessment. This is why our metric, both Qualitative and Quantitative, follow only the music traditions of 17th century Western Music Theory, and do not reflect the many musical traditions that exist around the world.
 
 \section{Conclusion}
+
+We have shown that music generation is a feasible, but still difficult, task for Deep Learning models to attempt to generalize. The context-dependent nature of the task of writing music naturally necessitated and strongly favored Attention and Memory-Based models such as the Transformer, and LSTM, whose results are significantly more promising than the Markov model, limited in its simplicity and lack of context. While this is still an open research topic, current findings show that music, despite following understandably simple and strict rules, still poses a challenge for computational models to fully generalize due to the historically recognized level of creative skill required to create it.
 
 \newpage
 \bibliographystyle{plainnat}
